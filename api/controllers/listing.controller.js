@@ -49,8 +49,10 @@ export const updateListing = async (req, res, next) => {
             return next(errorHandler(404, 'Listing not found!'));
         }
 
-        if (req.user.id !== listing.userRef) {
-            return next(errorHandler(401, 'Bạn chỉ có thể cập nhật bài đăng của mình!'));
+        const isOwner = req.user.id === listing.userRef.toString();
+        const isAdmin = !!req.user.isAdmin;
+        if (!isOwner && !isAdmin) {
+          return next(errorHandler(401, "Bạn chỉ có thể sửa bài đăng của mình!"));
         }
 
         const updatedListing = await Listing.findByIdAndUpdate(

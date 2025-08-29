@@ -170,21 +170,21 @@ console.log(formData)
           </div>
 
           <div className='flex items-center gap-2'>
-            <input onChange={handleChange} value={formData.regularPrice} type="number" id='regularPrice' min={1} max={20000} required
+            <input onChange={handleChange} value={formData.regularPrice} type="number" id='regularPrice' min={1} max={2000000} required
             className='border border-gray-300 p-3 rounded-lg' />
             <div className='flex flex-col items-center'>
               <p>Giá thông thường</p>
-              <span className='text-xs'>($ / tháng)</span>
+              <span className='text-xs'>($)</span>
             </div>
           </div>
 
           {formData.offer && (
             <div className='flex items-center gap-2'>
-              <input onChange={handleChange} value={formData.discountPrice} type="number" id='discountPrice' min={1} max={20000} required
+              <input onChange={handleChange} value={formData.discountPrice} type="number" id='discountPrice' min={1} max={2000000} required
               className='border border-gray-300 p-3 rounded-lg' />
               <div className='flex flex-col items-center'>
               <p>Giá khuyến mãi</p>
-                <span className='text-xs'>($ / tháng)</span>
+                <span className='text-xs'>($)</span>
               </div>
             </div>
           )}

@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken'
 import { errorHandler } from './error.js';
+import User from '../models/user.model.js';
 
 export const verifyToken = (req,res,next)=>{
     const token = req.cookies.access_token;
@@ -14,3 +15,15 @@ export const verifyToken = (req,res,next)=>{
         });
 
 };
+
+export const verifyAdmin = async (req, res, next) => {
+    try {
+      if (!req.user?.id) return next(errorHandler(401,'Unauthorized'));
+      const me = await User.findById(req.user.id).select('isAdmin');
+      if (!me) return next(errorHandler(404,'User not found'));
+      if (!me.isAdmin) return next(errorHandler(403,'Forbidden: Admin only'));
+      next();
+    } catch (e) {
+      next(e);
+    }
+  };

@@ -1,260 +1,363 @@
-import React, { useState, useEffect } from 'react'
-import {useSelector} from 'react-redux'
-import { updateUserStart,updateUserSuccess,updateUserFailure,deleteUserStart,deleteUserSuccess,deleteUserFailure,signOutStart,signOutSuccess,signOutFailure  } from '../redux/userSlice';
-import { useDispatch } from 'react-redux';
-import { Link } from 'react-router-dom';
-import { uploadAvatarFromUrl } from '../utils/cloudinary';
-
+import React, { useEffect, useState } from 'react';
+import { useSelector, useDispatch } from 'react-redux';
+import {
+  updateUserStart,
+  updateUserSuccess,
+  updateUserFailure,
+  deleteUserStart,
+  deleteUserSuccess,
+  deleteUserFailure,
+  signOutStart,
+  signOutSuccess,
+  signOutFailure,
+} from '../redux/userSlice';
+import { Link, useNavigate } from 'react-router-dom';
+import { uploadAvatarFromUrl, uploadToCloudinary } from '../utils/cloudinary';
+import { toast } from 'react-hot-toast';
 
 export default function Profile() {
-  const { currentUser, loading, error } = useSelector(state => state.user);
-  const dispatch=useDispatch();
-  const [file, setFile] = useState(undefined);
-  const [filePerc, setFilePerc] = useState(0);
-  const [fileUploadError, setFileUploadError] = useState(false);
-  const [formData, setFormData] = useState({});
-  const [updateSuccess, setUpdateSuccess] = useState(false);
-  const [deleteSuccess, setDeleteSuccess] = useState(false);
-  const [signOutSuccess, setSignOutSuccess] = useState(false);
+  const { currentUser, loading } = useSelector((state) => state.user);
+  const dispatch = useDispatch();
+  const navigate = useNavigate();
+  const me = currentUser?.rest ?? currentUser ?? null;
+
+  // form
+  const [formData, setFormData] = useState({
+    username: me?.username || '',
+    email: me?.email || '',
+    password: '', // không prefill
+  });
+
+  // avatar
+  const [avatarUrl, setAvatarUrl] = useState(me?.avatar || '');
+  const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState(0);
+
+  // user listings
   const [userListings, setUserListings] = useState(null);
   const [showListingsError, setShowListingsError] = useState(false);
-  const [showListingsLoading, setShowListingsLoading] = useState(false);
-  const [showListingsSuccess, setShowListingsSuccess] = useState(false);
-  const [showListings, setShowListings] = useState(false);
-  const [listingDeleteError, setListingDeleteError] = useState(false);
 
-
+  // Nếu avatar là ảnh Google -> đồng bộ về Cloudinary 1 lần
   useEffect(() => {
-    const checkAndUploadAvatar = async () => {
-      let avatar = currentUser?.rest?.avatar || currentUser.avatar;
+    async function syncGoogleAvatar() {
+      const avatar = me?.avatar;
       if (avatar && avatar.includes('googleusercontent.com')) {
         try {
-          // Upload lên Cloudinary
-          const cloudinaryUrl = await uploadAvatarFromUrl(avatar);
-          // Cập nhật lại avatar cho user (gọi API update user)
-          await fetch(`/api/user/update/${currentUser?.rest?._id || currentUser._id}`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ avatar: cloudinaryUrl }),
-            credentials: "include",
+          const url = await uploadAvatarFromUrl(avatar);
+          await fetch(`/api/user/update/${me?._id}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ avatar: url }),
           });
-          // Reload lại trang hoặc cập nhật state user nếu cần
-          
+          setAvatarUrl(url);
         } catch (err) {
           console.error('Upload avatar to Cloudinary failed:', err);
         }
       }
-    };
-    if (currentUser) checkAndUploadAvatar();
-  }, [currentUser]);
+    }
+    if (me) syncGoogleAvatar();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me?._id]);
 
+  // handlers
   const handleChange = (e) => {
-    setFormData({
-      ...formData,
-      [e.target.id]: e.target.value,
-    });
+    const { id, value } = e.target;
+    setFormData((p) => ({ ...p, [id]: value }));
   };
-  const handleSubmit = async(e) => {
-    e.preventDefault();
-    try{
-      dispatch(updateUserStart());
-      const userId = currentUser?.rest?._id;
-      // hoặc currentUser._id nếu không lồng rest
-      const res = await fetch(`/api/user/update/${currentUser?.rest?._id ||currentUser._id}`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(formData),
-        credentials: "include",
-      });
 
-      const data=await res.json();
-      if (data.success === false){
-        dispatch (updateUserFailure(data.message));
-        return;
-      }
-
-      dispatch(updateUserSuccess(data));
-      setUpdateSuccess(true);
-    }catch(error){
-      setUpdateSuccess(false);
-      dispatch(updateUserFailure(error.message));
+  const handlePickFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setUploading(true);
+      setProgress(0);
+      const url = await uploadToCloudinary(file, (p) => setProgress(p));
+      setAvatarUrl(url);
+      toast.success('Đã tải ảnh lên Cloudinary');
+    } catch (err) {
+      toast.error(err.message || 'Upload ảnh thất bại');
+    } finally {
+      setUploading(false);
+      setProgress(0);
     }
   };
 
-  const handleDelete = async() => {
-    try{
-      const res = await fetch(`/api/user/delete/${currentUser?.rest?._id ||currentUser._id}`, {
-        method: "DELETE",
-        credentials: "include",
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    try {
+      dispatch(updateUserStart());
+      const body = {
+        username: formData.username,
+        email: formData.email,
+      };
+      if (formData.password?.trim()) body.password = formData.password.trim();
+      if (avatarUrl) body.avatar = avatarUrl;
+
+      const res = await fetch(`/api/user/update/${me?._id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(body),
       });
       const data = await res.json();
-      if (data.success === false){
-        dispatch(deleteUserFailure(data.message));
+      if (!res.ok || data?.success === false) {
+        dispatch(updateUserFailure(data?.message || 'Cập nhật thất bại'));
+        toast.error(data?.message || 'Cập nhật thất bại');
+        return;
       }
-      dispatch(deleteUserSuccess(data));
-      setDeleteSuccess(true);
-    }catch(error){
-      
-      dispatch(deleteUserFailure(error.message));
+      dispatch(updateUserSuccess(data));
+      toast.success('Cập nhật thành công');
+    } catch (err) {
+      dispatch(updateUserFailure(err.message));
+      toast.error(err.message || 'Có lỗi xảy ra');
     }
-  }
+  };
 
-  const handleSignOut = async() => {
-    try{
+  const handleDelete = async () => {
+    if (!confirm('Xoá tài khoản? Hành động không thể hoàn tác.')) return;
+    try {
+      dispatch(deleteUserStart());
+      const res = await fetch(`/api/user/delete/${me?._id}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      const data = await res.json();
+      if (!res.ok || data?.success === false) {
+        dispatch(deleteUserFailure(data?.message || 'Xoá thất bại'));
+        toast.error(data?.message || 'Xoá thất bại');
+        return;
+      }
+      dispatch(deleteUserSuccess());
+      toast.success('Đã xoá tài khoản');
+      navigate('/signup');
+    } catch (err) {
+      dispatch(deleteUserFailure(err.message));
+      toast.error(err.message || 'Có lỗi xảy ra');
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      dispatch(signOutStart());
       const res = await fetch(`/api/auth/signout`, {
         method: 'POST',
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json'
-        }
+        headers: { 'Content-Type': 'application/json' },
       });
-      
       const data = await res.json();
-      if (data.success === false){
-        dispatch(deleteUserFailure(data.message));
+      if (!res.ok || data?.success === false) {
+        dispatch(signOutFailure(data?.message || 'Đăng xuất thất bại'));
+        toast.error(data?.message || 'Đăng xuất thất bại');
         return;
       }
-      dispatch(deleteUserSuccess(data));
-      
-    }catch(error){
-      
-      dispatch(deleteUserFailure(error.message));
+      dispatch(signOutSuccess());
+      toast.success('Đã đăng xuất');
+      navigate('/signin');
+    } catch (err) {
+      dispatch(signOutFailure(err.message));
+      toast.error(err.message || 'Có lỗi xảy ra');
     }
-  }
-
+  };
 
   const handleShowListings = async () => {
     try {
       setShowListingsError(false);
-      const res = await fetch(`/api/user/listings/${currentUser?.rest?._id || currentUser._id}`, {
+      const res = await fetch(`/api/user/listings/${me?._id}`, {
         credentials: 'include',
       });
       const data = await res.json();
-      if (data.success === false) {
+      if (!res.ok || data?.success === false) {
         setShowListingsError(true);
+        toast.error(data?.message || 'Không lấy được danh sách bài đăng');
         return;
       }
-
       setUserListings(data);
-    } catch (error) {
+    } catch (err) {
       setShowListingsError(true);
+      toast.error(err.message || 'Có lỗi xảy ra');
     }
   };
 
   const handleListingDelete = async (listingId) => {
+    if (!confirm('Xoá bài đăng này?')) return;
     try {
       const res = await fetch(`/api/listing/delete/${listingId}`, {
         method: 'DELETE',
         credentials: 'include',
       });
       const data = await res.json();
-      if (data.success === false) {
-        console.log(data.message);
+      if (!res.ok || data?.success === false) {
+        toast.error(data?.message || 'Xoá thất bại');
         return;
       }
-
-      setUserListings((prev) =>
-        prev.filter((listing) => listing._id !== listingId)
-      );
-    } catch (error) {
-      console.log(error.message);
+      setUserListings((prev) => prev.filter((l) => l._id !== listingId));
+      toast.success('Đã xoá bài đăng');
+    } catch (err) {
+      toast.error(err.message || 'Có lỗi xảy ra');
     }
   };
 
-
-
-
   return (
-    <div className=' p-3 max-w-lg mx-auto'>
-      <h1 className='text-3xl font-semibold text-center my-7'>Profile</h1>
-      <form onSubmit={handleSubmit} className='flex flex-col gap-4'>
-      <img  className='rounded-full cursor-pointer self-center mt-2  h-24 w-24 object-cover'
-                      src={currentUser?.rest?.avatar || currentUser.avatar|| 'URL_MOT_ANH_MAC_DINH'}
-
-                      alt='profile'
-                    />
-        <input type="text" className='border p-3 rounded-lg' placeholder='Name'
-        id='username'
-        name='username'
-        defaultValue={currentUser?.rest?.username || currentUser.username} 
-        onChange={handleChange}/>
-        <input type="email" className='border p-3 rounded-lg' placeholder='Email' 
-        id='email'
-        name='email'
-        defaultValue={currentUser?.rest?.email || currentUser.email}  
-        onChange={handleChange}/>
-        <input type="password" className='border p-3 rounded-lg' placeholder='Password' 
-        id='password'
-        name='password'
-        defaultValue={currentUser?.rest?.password || currentUser.password}  
-        onChange={handleChange}/>
-        <button  className='bg-slate-700 text-white p-3 rounded-lg uppercase hover:opacity-95'>
-        {loading ? 'Đang cập nhật...' : 'cập nhật'}
-          
-        </button>
-        <Link className='bg-green-700 text-white p-3 rounded-lg uppercase hover:opacity-95 text-center ' to='/create-listing'>
-            
-              Tạo bài đăng
-            
-        </Link>
-      </form>
-
-      <div className="flex justify-between items-center mt-5">
-        <span onClick={handleDelete} className='text-red-700 cursor-pointer'>Delete Account</span>
-        <span onClick={handleSignOut} className='text-red-700 cursor-pointer'>Sign Out</span>
+    <div className="max-w-4xl mx-auto p-4 md:p-6">
+      {/* Header */}
+      <div className="mb-6">
+        <h1 className="text-2xl md:text-3xl font-bold text-slate-800">Hồ sơ cá nhân</h1>
+        <p className="text-slate-500 mt-1">Cập nhật thông tin & quản lý bài đăng của bạn</p>
       </div>
-    
-    <p className='text-red-500 mt-5 text-center'>{error ? error : ''}</p>
-    <p className='text-green-700 mt-5 text-center'>{updateSuccess ? 'Cập nhật thành công' : ''}</p>
-   
 
-    <button onClick={handleShowListings} className='text-green-700 w-full'>
-        Show Bài đăng
-      </button>
-      <p className='text-red-700 mt-5'>
-        {showListingsError ? 'Error showing listings' : ''}
-      </p>
-
-      {userListings && userListings.length > 0 && (
-        <div className='flex flex-col gap-4'>
-          <h1 className='text-center mt-7 text-2xl font-semibold'>
-            Bài đăng của bạn
-          </h1>
-          {userListings.map((listing) => (
-            <div
-              key={listing._id}
-              className='border rounded-lg p-3 flex justify-between items-center gap-4'
-            >
-              <Link to={`/listing/${listing._id}`}>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        {/* LEFT: Avatar + Actions */}
+        <div className="md:col-span-1">
+          <div className="rounded-2xl border border-slate-200 p-4">
+            <div className="flex flex-col items-center">
+              <div className="relative">
                 <img
-                  src={listing.imageUrls[0]}
-                  alt='listing cover'
-                  className='h-16 w-16 object-contain'
+                  className="rounded-full h-24 w-24 object-cover ring-2 ring-emerald-400"
+                  src={avatarUrl || 'https://placehold.co/200x200?text=Avatar'}
+                  alt="avatar"
                 />
-              </Link>
-              <Link
-                className='text-slate-700 font-semibold  hover:underline truncate flex-1'
-                to={`/listing/${listing._id}`}
-              >
-                <p>{listing.name}</p>
-              </Link>
+                {/* Ring progress khi đang upload */}
+                {uploading && (
+                  <div className="absolute inset-0 rounded-full grid place-items-center bg-black/30 text-white text-xs font-semibold">
+                    {progress}%
+                  </div>
+                )}
+              </div>
 
-              <div className='flex flex-col item-center'>
+              <label className="mt-3 text-sm font-medium text-slate-700 cursor-pointer">
+                <span className="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 inline-block">
+                  Chọn ảnh mới
+                </span>
+                <input type="file" accept="image/*" className="hidden" onChange={handlePickFile} />
+              </label>
+
+              <div className="mt-5 w-full space-y-2">
                 <button
-                  onClick={() => handleListingDelete(listing._id)}
-                  className='text-red-700 uppercase'
+                  onClick={handleShowListings}
+                  className="w-full px-3 py-2 rounded-lg bg-slate-900 text-white hover:opacity-90"
                 >
-                  Delete
+                  Xem bài đăng của tôi
                 </button>
-                <Link to={`/update-listing/${listing._id}`}>
-                  <button className='text-green-700 uppercase'>Edit</button>
+                <Link
+                  to="/create-listing"
+                  className="block text-center w-full px-3 py-2 rounded-lg bg-emerald-600 text-white hover:opacity-90"
+                >
+                  Tạo bài đăng
                 </Link>
               </div>
-            </div>
-          ))}
 
+              <div className="mt-4 w-full flex items-center justify-between text-sm">
+                <button onClick={handleDelete} className="text-red-600 hover:underline">
+                  Xoá tài khoản
+                </button>
+                <button onClick={handleSignOut} className="text-slate-700 hover:underline">
+                  Đăng xuất
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* RIGHT: Form */}
+        <div className="md:col-span-2">
+          <form onSubmit={handleSubmit} className="rounded-2xl border border-slate-200 p-4 space-y-4">
+            <div>
+              <label className="block text-sm text-slate-600 mb-1">Tên hiển thị</label>
+              <input
+                id="username"
+                type="text"
+                className="w-full border rounded-lg px-3 py-2 outline-none"
+                value={formData.username}
+                onChange={handleChange}
+                placeholder="Tên của bạn"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm text-slate-600 mb-1">Email</label>
+              <input
+                id="email"
+                type="email"
+                className="w-full border rounded-lg px-3 py-2 outline-none"
+                value={formData.email}
+                onChange={handleChange}
+                placeholder="you@example.com"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm text-slate-600 mb-1">Mật khẩu (để trống nếu không đổi)</label>
+              <input
+                id="password"
+                type="password"
+                className="w-full border rounded-lg px-3 py-2 outline-none"
+                value={formData.password}
+                onChange={handleChange}
+                placeholder="••••••••"
+              />
+            </div>
+
+            <div className="pt-2">
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-slate-900 text-white hover:opacity-90 disabled:opacity-60"
+                disabled={loading}
+              >
+                {loading ? 'Đang cập nhật…' : 'Cập nhật'}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      {/* LISTINGS */}
+      {showListingsError && (
+        <p className="text-red-600 mt-4">Không tải được danh sách bài đăng của bạn.</p>
+      )}
+
+      {userListings && userListings.length > 0 && (
+        <div className="mt-8">
+          <h2 className="text-xl font-semibold text-slate-800 mb-3">Bài đăng của bạn</h2>
+          <div className="space-y-3">
+            {userListings.map((listing) => (
+              <div
+                key={listing._id}
+                className="rounded-xl border border-slate-200 p-3 flex items-center gap-3"
+              >
+                <Link to={`/listing/${listing._id}`}>
+                  <img
+                    src={listing.imageUrls?.[0]}
+                    alt={listing.name}
+                    className="w-16 h-16 object-cover rounded-lg"
+                  />
+                </Link>
+                <div className="flex-1 min-w-0">
+                  <Link
+                    to={`/listing/${listing._id}`}
+                    className="font-medium text-slate-800 hover:underline line-clamp-1"
+                  >
+                    {listing.name}
+                  </Link>
+                  <div className="text-sm text-slate-500 line-clamp-1">{listing.address}</div>
+                </div>
+                <div className="flex flex-col items-end gap-1">
+                  <button
+                    onClick={() => handleListingDelete(listing._id)}
+                    className="text-red-600 text-sm hover:underline"
+                  >
+                    Xoá
+                  </button>
+                  <Link
+                    to={`/update-listing/${listing._id}`}
+                    className="text-emerald-700 text-sm hover:underline"
+                  >
+                    Sửa
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>
